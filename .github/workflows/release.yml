@@ -1,8 +1,12 @@
-name: Build APK
+name: Release APK
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -28,15 +32,18 @@ jobs:
         with: { workspaces: src-tauri }
       - name: Test Rust core
         run: rustc --edition 2021 --test src-tauri/src/engine.rs -o /tmp/core-test && /tmp/core-test
+      - uses: cargo-bins/cargo-binstall@main
       - name: Install Tauri CLI
-        run: npm install -g @tauri-apps/cli@2
+        run: cargo binstall tauri-cli --version "^2" --no-confirm --force
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Generate Android project
         run: |
-          tauri android init --ci
-          tauri icon app-icon.png
+          cargo tauri android init --ci
+          cargo tauri icon app-icon.png
           cp android/MainActivity.kt src-tauri/gen/android/app/src/main/java/com/mertcakh/ferrocode/MainActivity.kt
       - name: Build
-        run: tauri android build --apk --target aarch64
+        run: cargo tauri android build --apk --target aarch64
       - name: Sign
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
@@ -60,4 +67,10 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "build-${{ github.run_number }}" FerroCode.apk --title "FerroCode build ${{ github.run_number }}" --notes "arm64 APK" --target "$GITHUB_SHA"
+          TAG: v0.1.${{ github.run_number }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" FerroCode.apk --clobber
+          else
+            gh release create "$TAG" FerroCode.apk --title "FerroCode $TAG" --notes "arm64 APK" --target "$GITHUB_SHA" --latest
+          fi

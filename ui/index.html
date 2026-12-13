@@ -7,9 +7,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="splash"><div class="logo"><span>&lt;</span><i>/</i><span>&gt;</span></div><b>FerroCode</b><div class="bar"><div></div></div></div>
+<canvas id="fx"></canvas>
 <header>
   <button id="menu" aria-label="Files">☰</button>
   <div id="tabs"></div>
+  <button id="runBtn" aria-label="Run">▶</button>
+  <button id="extBtn" aria-label="Extensions">⧉</button>
   <button id="findBtn" aria-label="Find">⌕</button>
   <button id="cmdBtn" aria-label="Commands">⌘</button>
   <button id="aiBtn" aria-label="AI">✦</button>
@@ -35,6 +39,7 @@
   <div id="empty" class="hidden"><b>FerroCode</b><span>Open a file from ☰</span></div>
 </main>
 
+<div id="suggest"></div>
 <div id="keys"></div>
 <footer><span id="status">Ready</span><span id="pos"></span><span id="langName"></span></footer>
 
@@ -58,6 +63,24 @@
   <div class="composer">
     <textarea id="prompt" rows="2" placeholder="Ask about your code"></textarea>
     <button id="send" class="primary">Send</button>
+  </div>
+</section>
+
+<section id="output" class="sheet">
+  <div class="title">RUN<span><button id="runAgain">▶ Run</button><button id="outClose">✕</button></span></div>
+  <textarea id="stdin" rows="2" placeholder="Program input (stdin)"></textarea>
+  <div id="outText"></div>
+</section>
+
+<section id="store" class="sheet">
+  <div class="title">THEMES &amp; EXTENSIONS<span><button id="storeClose">✕</button></span></div>
+  <div class="scroll">
+    <div id="themes"></div>
+    <label class="ctx"><input type="checkbox" id="effects"> Typing sparks and glow</label>
+    <div class="title">INSTALLED</div><div id="installed"></div>
+    <div class="title">OPEN VSX (themes and snippets)</div>
+    <div class="composer"><input id="extQuery" placeholder="Search, e.g. dracula" autocapitalize="off"><button id="extSearch" class="primary">Search</button></div>
+    <div id="results"></div>
   </div>
 </section>
 

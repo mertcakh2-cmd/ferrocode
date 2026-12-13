@@ -3,6 +3,10 @@
 A VS Code-style code editor for Android. Rust core (Tauri 2) with a web UI.
 
 ## Features
+- Run code (C, C++, Rust, Python, JS, TS, Java, Go and more) through wandbox.org. Your file is sent to that public service. Needs internet; one file at a time.
+- `ferro.yml` sets compiler, flags and stdin per file extension
+- Themes and snippets from Open VSX (extensions that run code are not supported)
+- Six built-in themes, loading screen, typing effects
 - Explorer with folders, tabs, autosave, search across files, find and replace
 - Syntax highlighting written in Rust: Rust, JS/TS, Python, C/C++, Java, Kotlin, Go, shell, Lua, JSON, TOML, YAML, HTML/XML, CSS, Markdown
 - Command palette, symbol key bar, auto-indent, bracket pairs
@@ -25,6 +29,6 @@ GitHub Actions builds an arm64 APK and attaches it to a Release.
 `~/.ferrocode/` holds your signing key. Back it up; without it, a new build cannot install over the old one.
 
 ## Limits
-- No terminal and no running code.
+- No terminal. Running happens online. Kotlin cannot be run.
 - Files live in the app's private storage. Use Import to bring files in and "Copy whole file" to take text out. Uninstalling the app deletes them.
 - The API key is stored in the app's private storage, not encrypted separately.

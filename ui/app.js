@@ -67,7 +67,7 @@ function changed() {
   if (!cur) return;
   cur.text = ed.value;
   $('status').textContent = 'Editing…';
-  render(); cursorInfo(); drawTabs();
+  render(); cursorInfo(); drawTabs(); suggest(); spark();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveAll, 700);
 }
@@ -133,7 +133,7 @@ function show(tab, fresh) {
   $('code').style.animation = 'none';
   void $('code').offsetWidth;
   $('code').style.animation = '';
-  render(); drawTabs(fresh); cursorInfo(); drawTree();
+  render(); drawTabs(fresh); cursorInfo(); drawTree(); $('suggest').replaceChildren();
   $('scroller').scrollTo(0, tab?.scroll || 0);
 }
 
@@ -289,6 +289,8 @@ function openPanel(id) {
 function closePanels() {
   $('side').classList.remove('open');
   $('ai').classList.remove('open');
+  $('output').classList.remove('open');
+  $('store').classList.remove('open');
   $('scrim').classList.remove('on');
   $('palette').classList.add('hidden');
 }
@@ -331,6 +333,10 @@ const commands = () => [
   ['Show explorer', () => openPanel('side')],
   ['AI assistant', () => openPanel('ai')],
   ['AI settings', settings],
+  ['Run file', runFile],
+  ['Themes and extensions', openStore],
+  ['Edit ferro.yml (run settings)', editConfig],
+  ...snippetsHere().slice(0, 300).map((s) => [`Snippet: ${s.prefix} — ${s.name}`, () => insertSnippet(s)]),
   ['Copy whole file', () => cur && navigator.clipboard.writeText(ed.value).then(() => toast('Copied'), (e) => toast(e))],
   ...tree.filter(([, d]) => !d).map(([p]) => ['Open ' + p, () => openFile(p)]),
 ];
@@ -433,5 +439,197 @@ $('settingsBtn').onclick = settings;
 $('clearChat').onclick = () => { if (!busy) { history = []; $('chat').replaceChildren(); } };
 $('send').onclick = send;
 
+/* ---------- preferences ---------- */
+const pref = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+/* ---------- run ---------- */
+let running = false;
+async function runFile() {
+  if (!cur) return toast('Open a file first');
+  if (running) return openPanel('output');
+  if (!pref.get('runOk', false)) {
+    if (!await modal('Running sends this file to wandbox.org, a public online compiler. Do not run code with passwords or keys in it.', [], 'I understand')) return;
+    pref.set('runOk', true);
+  }
+  const tab = cur;
+  openPanel('output');
+  running = true;
+  $('runBtn').classList.add('busy');
+  const out = $('outText');
+  out.textContent = `Running ${tab.path}…`;
+  const line = (text, cls) => text && out.append(el('div', { className: cls || '', textContent: text }));
+  try {
+    await save(tab);
+    if (tab.text !== tab.saved) throw 'Could not save the file';
+    const r = await invoke('run_code', { path: tab.path, stdin: $('stdin').value });
+    out.replaceChildren();
+    line(`${tab.path} · ${r.compiler}`, 'ok');
+    line(r.compiler_output);
+    line(r.compiler_error, 'err');
+    line(r.program_output);
+    line(r.program_error, 'err');
+    line(r.signal ? `Stopped: ${r.signal}` : `Exit code ${r.status ?? '?'}`, r.status === '0' ? 'ok' : 'err');
+  } catch (e) {
+    out.replaceChildren();
+    line(String(e), 'err');
+  }
+  running = false;
+  $('runBtn').classList.remove('busy');
+}
+
+async function editConfig() {
+  await refresh();
+  if (!tree.some(([p]) => p === 'ferro.yml')) {
+    await invoke('write_file', { path: 'ferro.yml', text: '# Run settings, one block per file extension.\nrun:\n  cpp:\n    flags: ["-O2", "-Wall"]\n  py:\n    stdin: "hello"\n' });
+    await refresh();
+  }
+  openFile('ferro.yml');
+}
+
+/* ---------- themes ---------- */
+const VARS = ['--bg', '--panel', '--fg', '--dim', '--accent', '--field', '--kw', '--str', '--com', '--num', '--fun', '--typ', '--prop'];
+const theme = (label, colors, light) => ({ label, light, vars: Object.fromEntries(colors.split(' ').map((c, i) => [VARS[i], '#' + c])) });
+const BUILTIN = [
+  theme('Dark+', '1e1e1e 252526 d4d4d4 858585 007acc 3c3c3c 569cd6 ce9178 6a9955 b5cea8 dcdcaa 4ec9b0 9cdcfe'),
+  theme('Light', 'ffffff f3f3f3 1f1f1f 8a8a8a 0066b8 e6e6e6 0000ff a31515 008000 098658 795e26 267f99 001080', true),
+  theme('Monokai', '272822 1e1f1c f8f8f2 90908a 75715e 414339 f92672 e6db74 88846f ae81ff a6e22e 66d9ef fd971f'),
+  theme('Dracula', '282a36 21222c f8f8f2 6272a4 7b5fc4 44475a ff79c6 f1fa8c 6272a4 bd93f9 50fa7b 8be9fd ffb86c'),
+  theme('Nord', '2e3440 3b4252 d8dee9 616e88 5e81ac 434c5e 81a1c1 a3be8c 616e88 b48ead 88c0d0 8fbcbb d8dee9'),
+  theme('Synthwave', '262335 1f1c2e ffffff 848bbd b0368f 34294f fede5d ff8b39 848bbd f97e72 36f9f6 fe4450 ff7edb'),
+];
+let extensions = [];
+const allThemes = () => [...BUILTIN, ...extensions.flatMap((x) => x.themes)];
+
+function applyTheme(t) {
+  const root = document.documentElement.style;
+  const base = (t.light ? BUILTIN[1] : BUILTIN[0]).vars;
+  VARS.forEach((v) => root.setProperty(v, t.vars[v] || base[v]));
+  root.colorScheme = t.light ? 'light' : 'dark';
+  pref.set('theme', t);
+  drawThemes();
+}
+function drawThemes() {
+  const now = pref.get('theme', BUILTIN[0]).label;
+  $('themes').replaceChildren(...allThemes().map((t) =>
+    el('button', { textContent: t.label, className: t.label === now ? 'on' : '', onclick: () => applyTheme(t) })));
+}
+
+/* ---------- extensions ---------- */
+function drawInstalled() {
+  $('installed').replaceChildren(...extensions.map((x) => el('div', { className: 'row' },
+    el('p', {}, x.id, el('small', { textContent: `${x.themes.length} themes · ${x.snippets.length} snippets` })),
+    el('button', { textContent: 'Remove', onclick: async () => {
+      try { await invoke('ext_remove', { id: x.id }); await loadExtensions(); } catch (e) { toast(e); }
+    } }))));
+  if (!extensions.length) $('installed').append(el('div', { className: 'ctx', textContent: 'Nothing installed yet' }));
+}
+async function loadExtensions() {
+  extensions = await invoke('ext_list');
+  drawInstalled(); drawThemes();
+}
+function openStore() { openPanel('store'); drawThemes(); }
+
+async function searchStore() {
+  const box = $('results');
+  box.textContent = 'Searching…';
+  try {
+    const found = await invoke('ext_search', { query: $('extQuery').value.trim() || 'theme' });
+    box.replaceChildren(...(found.extensions || []).map((x) => {
+      const button = el('button', { textContent: 'Install', className: 'primary' });
+      button.onclick = async () => {
+        button.disabled = true; button.textContent = '…';
+        try {
+          const added = await invoke('ext_install', { namespace: x.namespace, name: x.name, url: x.files.download });
+          await loadExtensions();
+          button.textContent = 'Installed';
+          if (added.themes[0]) applyTheme(added.themes[0]);
+          toast(`Added ${added.themes.length} themes, ${added.snippets.length} snippets`);
+        } catch (e) { toast(e); button.disabled = false; button.textContent = 'Install'; }
+      };
+      return el('div', { className: 'row' }, el('p', {}, x.displayName || x.name, el('small', { textContent: x.description || x.namespace })), button);
+    }));
+  } catch (e) { box.textContent = String(e); }
+}
+
+/* ---------- snippets ---------- */
+const LANG_IDS = { rs: 'rust', py: 'python', js: 'javascript', ts: 'typescript', jsx: 'javascriptreact', tsx: 'typescriptreact', c: 'c', h: 'c', cpp: 'cpp', java: 'java', kt: 'kotlin', go: 'go', html: 'html', css: 'css', json: 'json', md: 'markdown', sh: 'shellscript', lua: 'lua', rb: 'ruby', php: 'php', cs: 'csharp' };
+const snippetsHere = () => cur ? extensions.flatMap((x) => x.snippets).filter((s) => s.lang === LANG_IDS[extOf(cur.path)]) : [];
+const wordBefore = () => ed.value.slice(0, ed.selectionStart).match(/[\w!#.-]*$/)[0];
+function insertSnippet(s) {
+  if (!cur) return;
+  const word = wordBefore();
+  if (word && s.prefix.startsWith(word)) ed.selectionStart -= word.length;
+  const indent = ed.value.slice(0, ed.selectionStart).split('\n').pop().match(/^[ \t]*/)[0];
+  auto = true; type(s.body.replace(/\n/g, '\n' + indent)); auto = false;
+  $('suggest').replaceChildren();
+}
+function suggest() {
+  const word = wordBefore();
+  const hits = word.length < 2 ? [] : snippetsHere().filter((s) => s.prefix.startsWith(word)).slice(0, 8);
+  $('suggest').replaceChildren(...hits.map((s) => {
+    const b = el('button', { textContent: s.prefix, onclick: () => insertSnippet(s) });
+    b.addEventListener('pointerdown', (e) => e.preventDefault());
+    return b;
+  }));
+}
+
+/* ---------- effects ---------- */
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let effects = pref.get('effects', true), sparks = [], animating = false;
+const canvas = $('fx'), g = canvas.getContext('2d');
+function setEffects(on) {
+  effects = on; pref.set('effects', on);
+  $('effects').checked = on;
+  document.body.classList.toggle('glow', on);
+}
+function spark() {
+  if (!effects || calm || document.activeElement !== ed) return;
+  const before = ed.value.slice(0, ed.selectionStart).split('\n');
+  const box = ed.getBoundingClientRect();
+  g.font = getComputedStyle(ed).font;
+  const x = box.left + 8 + g.measureText(before.at(-1).replace(/\t/g, '    ')).width;
+  const y = box.top + 8 + (before.length - 1) * 20 + 10;
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--accent');
+  for (let i = 0; i < 6 && sparks.length < 120; i++) sparks.push({ x, y, color, vx: Math.random() * 4 - 2, vy: -Math.random() * 3, life: 1 });
+  if (!animating) { animating = true; requestAnimationFrame(tick); }
+}
+function tick() {
+  if (canvas.width !== innerWidth || canvas.height !== innerHeight) { canvas.width = innerWidth; canvas.height = innerHeight; }
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  sparks = sparks.filter((s) => s.life > 0);
+  for (const s of sparks) {
+    s.x += s.vx; s.y += s.vy; s.vy += 0.15; s.life -= 0.04;
+    g.globalAlpha = Math.max(0, s.life);
+    g.fillStyle = s.color;
+    g.fillRect(s.x, s.y, 3, 3);
+  }
+  animating = sparks.length > 0;
+  if (animating) requestAnimationFrame(tick);
+}
+document.addEventListener('pointerdown', (e) => {
+  if (calm || !effects || !e.target.closest('button')) return;
+  const r = el('div', { className: 'ripple' });
+  r.style.left = e.clientX + 'px'; r.style.top = e.clientY + 'px';
+  r.onanimationend = () => r.remove();
+  document.body.append(r);
+});
+
+$('runBtn').onclick = runFile;
+$('runAgain').onclick = runFile;
+$('extBtn').onclick = openStore;
+$('outClose').onclick = $('storeClose').onclick = closePanels;
+$('extSearch').onclick = searchStore;
+$('extQuery').onkeydown = (e) => { if (e.key === 'Enter') searchStore(); };
+$('effects').onchange = (e) => setEffects(e.target.checked);
+
+applyTheme(pref.get('theme', BUILTIN[0]));
+setEffects(effects);
 show(null);
-refresh().then(() => { if (tree.some(([p]) => p === 'main.rs')) openFile('main.rs'); }, toast);
+const started = Date.now();
+Promise.allSettled([
+  loadExtensions(),
+  refresh().then(() => tree.some(([p]) => p === 'main.rs') && openFile('main.rs'), toast),
+]).then(() => setTimeout(() => $('splash').classList.add('done'), Math.max(0, 900 - (Date.now() - started))));

@@ -324,6 +324,106 @@ pub fn search(root: &Path, query: &str) -> Vec<(String, usize, String)> {
     hits
 }
 
+/// VS Code theme and snippet files allow comments and trailing commas.
+pub fn strip_jsonc(src: &str) -> String {
+    let c: Vec<char> = src.trim_start_matches('\u{feff}').chars().collect();
+    let mut out: Vec<char> = Vec::with_capacity(c.len());
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '"' {
+            let e = quoted(&c, i, '"', true);
+            out.extend_from_slice(&c[i..e]);
+            i = e;
+        } else if starts(&c, i, "//") {
+            i = line_end(&c, i);
+        } else if starts(&c, i, "/*") {
+            i = past(&c, i + 2, "*/");
+        } else {
+            if c[i] == '}' || c[i] == ']' {
+                if let Some(p) = out.iter().rposition(|x| !x.is_whitespace()) {
+                    if out[p] == ',' {
+                        out.remove(p);
+                    }
+                }
+            }
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// Turns a VS Code snippet body into plain text: `${1:name}` becomes `name`, `$0` vanishes.
+pub fn plain_snippet(body: &str) -> String {
+    let c: Vec<char> = body.chars().collect();
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '\\' && c.get(i + 1).is_some_and(|x| "$}\\".contains(*x)) {
+            out.push(c[i + 1]);
+            i += 2;
+        } else if c[i] == '$' && c.get(i + 1).is_some_and(|x| x.is_ascii_digit()) {
+            i += 1;
+            while i < c.len() && c[i].is_ascii_digit() {
+                i += 1;
+            }
+        } else if starts(&c, i, "${") {
+            // Skip the tab stop number or variable name, keep any default text.
+            let mut j = i + 2;
+            while j < c.len() && (c[j].is_ascii_alphanumeric() || c[j] == '_') {
+                j += 1;
+            }
+            if c.get(j) == Some(&':') {
+                depth += 1;
+                i = j + 1;
+            } else {
+                i = past(&c, j, "}");
+            }
+        } else if c[i] == '}' && depth > 0 {
+            depth -= 1;
+            i += 1;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Wandbox language name for a file extension.
+pub fn run_language(ext: &str) -> Option<&'static str> {
+    Some(match ext {
+        "c" => "C",
+        "cpp" | "cc" | "cxx" => "C++",
+        "rs" => "Rust",
+        "py" => "Python",
+        "js" | "mjs" => "JavaScript",
+        "ts" => "TypeScript",
+        "java" => "Java",
+        "go" => "Go",
+        "rb" => "Ruby",
+        "php" => "PHP",
+        "lua" => "Lua",
+        "sh" => "Bash script",
+        "cs" => "C#",
+        "swift" => "Swift",
+        "hs" => "Haskell",
+        "pl" => "Perl",
+        "zig" => "Zig",
+        "nim" => "Nim",
+        "d" => "D",
+        "pas" => "Pascal",
+        "scala" => "Scala",
+        "erl" => "Erlang",
+        "ex" | "exs" => "Elixir",
+        "jl" => "Julia",
+        "r" => "R",
+        "sql" => "SQL",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,6 +458,13 @@ mod tests {
         assert!(h.contains("<span class=\"kw\">fn</span>"));
         assert!(h.contains("<span class=\"fun\">main</span>"));
         assert!(h.contains("<span class=\"num\">5</span>"));
+    }
+
+    #[test]
+    fn reads_vscode_formats() {
+        assert_eq!(strip_jsonc("{\"a\":\"//x,}\", // c\n \"b\":[1,], /* d */ }"), "{\"a\":\"//x,}\", \n \"b\":[1]  }");
+        assert_eq!(plain_snippet("for ${1:i} in ${2:iter} {\n\t$0\n}"), "for i in iter {\n\t\n}");
+        assert_eq!(plain_snippet("${TM_FILENAME} \\$x ${1:a ${2:b}}"), " $x a b");
     }
 
     #[test]

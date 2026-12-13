@@ -1,4 +1,6 @@
 mod engine;
+mod ext;
+mod runner;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -225,12 +227,38 @@ async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, on_eve
     Ok(())
 }
 
+#[tauri::command]
+async fn run_code(app: AppHandle, path: String, stdin: String) -> Result<serde_json::Value, String> {
+    runner::run(&workspace(&app)?, &path, stdin).await
+}
+
+#[tauri::command]
+async fn ext_search(query: String) -> Result<serde_json::Value, String> {
+    ext::search(&query).await
+}
+
+#[tauri::command]
+async fn ext_install(app: AppHandle, namespace: String, name: String, url: String) -> Result<serde_json::Value, String> {
+    ext::install(&data_dir(&app)?.join("extensions"), &namespace, &name, &url).await
+}
+
+#[tauri::command]
+async fn ext_list(app: AppHandle) -> Result<Vec<serde_json::Value>, String> {
+    Ok(ext::installed(&data_dir(&app)?.join("extensions")))
+}
+
+#[tauri::command]
+async fn ext_remove(app: AppHandle, id: String) -> Result<(), String> {
+    ext::remove(&data_dir(&app)?.join("extensions"), &id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             list_tree, read_file, write_file, create_entry, rename_entry, delete_entry,
-            search, highlight, get_settings, set_settings, ai_chat, ai_stop
+            search, highlight, get_settings, set_settings, ai_chat, ai_stop,
+            run_code, ext_search, ext_install, ext_list, ext_remove
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FerroCode");
