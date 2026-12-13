@@ -31,13 +31,17 @@ async fn get(url: reqwest::Url) -> Result<reqwest::Response, String> {
         .map_err(|e| e.to_string())
 }
 
-pub async fn search(query: &str) -> Result<Value, String> {
+pub async fn search(query: &str, category: &str, offset: u32) -> Result<Value, String> {
     let mut url = reqwest::Url::parse("https://open-vsx.org/api/-/search").map_err(|e| e.to_string())?;
     url.query_pairs_mut()
         .append_pair("query", query)
         .append_pair("size", "30")
         .append_pair("sortBy", "downloadCount")
         .append_pair("sortOrder", "desc");
+    url.query_pairs_mut().append_pair("offset", &offset.to_string());
+    if !category.is_empty() {
+        url.query_pairs_mut().append_pair("category", category);
+    }
     get(url).await?.json().await.map_err(|e| e.to_string())
 }
 

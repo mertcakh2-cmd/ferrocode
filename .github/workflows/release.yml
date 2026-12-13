@@ -42,6 +42,34 @@ jobs:
           cargo tauri android init --ci
           cargo tauri icon app-icon.png
           cp android/MainActivity.kt src-tauri/gen/android/app/src/main/java/com/mertcakh/ferrocode/MainActivity.kt
+      - name: Cache AI engine
+        id: engine
+        uses: actions/cache@v4
+        with: { path: llama-server, key: llama-b12939-dotprod-v1 }
+      - name: Build AI engine (llama.cpp)
+        if: steps.engine.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          git clone --depth 1 --branch b12939 https://github.com/ggml-org/llama.cpp "$RUNNER_TEMP/llama"
+          cmake -S "$RUNNER_TEMP/llama" -B "$RUNNER_TEMP/llama-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+            -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
+            -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF -DLLAMA_BUILD_WEBUI=OFF
+          cmake --build "$RUNNER_TEMP/llama-build" --target llama-server -j "$(nproc)"
+          "$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" "$RUNNER_TEMP/llama-build/bin/llama-server"
+          cp "$RUNNER_TEMP/llama-build/bin/llama-server" llama-server
+      - name: Add AI engine to the app
+        run: |
+          APP=src-tauri/gen/android/app
+          if [ -f llama-server ]; then
+            mkdir -p $APP/src/main/jniLibs/arm64-v8a
+            cp llama-server $APP/src/main/jniLibs/arm64-v8a/libllamaserver.so
+            printf '\nandroid { packaging { jniLibs { useLegacyPackaging = true } } }\n' >> $APP/build.gradle.kts
+          else
+            echo "::warning::AI engine failed to build; the APK has no on-phone AI."
+          fi
       - name: Build
         run: cargo tauri android build --apk --target aarch64
       - name: Sign

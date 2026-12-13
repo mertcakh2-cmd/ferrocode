@@ -13,10 +13,8 @@
   <button id="menu" aria-label="Files">☰</button>
   <div id="tabs"></div>
   <button id="runBtn" aria-label="Run">▶</button>
-  <button id="extBtn" aria-label="Extensions">⧉</button>
   <button id="findBtn" aria-label="Find">⌕</button>
   <button id="cmdBtn" aria-label="Commands">⌘</button>
-  <button id="aiBtn" aria-label="AI">✦</button>
 </header>
 
 <div id="findbar" class="hidden">
@@ -36,12 +34,20 @@
       <textarea id="ed" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
     </div>
   </div>
-  <div id="empty" class="hidden"><b>FerroCode</b><span>Open a file from ☰</span></div>
+  <div id="empty" class="hidden"><div class="orb">&lt;/&gt;</div><b>FerroCode</b><span>Code, run and build from your phone</span>
+    <div class="cards"><button data-go="newFile">＋ New file</button><button data-go="menu">🗂 Open</button><button data-go="extBtn">🧩 Extensions</button><button data-go="aiBtn">✨ AI</button></div></div>
 </main>
 
 <div id="suggest"></div>
 <div id="keys"></div>
 <footer><span id="status">Ready</span><span id="pos"></span><span id="langName"></span></footer>
+
+<nav>
+  <button id="filesNav"><i>🗂</i>Files</button>
+  <button id="extBtn"><i>🧩</i>Extensions</button>
+  <button id="buildBtn"><i>📦</i>Build APK</button>
+  <button id="aiBtn"><i>✨</i>AI</button>
+</nav>
 
 <div id="scrim"></div>
 
@@ -56,8 +62,9 @@
 
 <section id="ai">
   <div class="title">AI ASSISTANT
-    <span><button id="clearChat">Clear</button><button id="settingsBtn">Settings</button><button id="aiClose">✕</button></span>
+    <span><button id="localBtn">On-phone AI</button><button id="clearChat">Clear</button><button id="settingsBtn">Settings</button><button id="aiClose">✕</button></span>
   </div>
+  <div id="models" class="hidden"></div>
   <div id="chat"></div>
   <label class="ctx"><input type="checkbox" id="useFile" checked> Send the open file</label>
   <div class="composer">
@@ -73,15 +80,34 @@
 </section>
 
 <section id="store" class="sheet">
-  <div class="title">THEMES &amp; EXTENSIONS<span><button id="storeClose">✕</button></span></div>
+  <div class="title">EXTENSIONS<span><button id="storeClose">✕</button></span></div>
   <div class="scroll">
     <div id="themes"></div>
     <label class="ctx"><input type="checkbox" id="effects"> Typing sparks and glow</label>
     <div class="title">INSTALLED</div><div id="installed"></div>
-    <div class="title">OPEN VSX (themes and snippets)</div>
+    <div class="title">OPEN VSX · themes and snippets install; code extensions cannot run</div>
+    <div id="cats"></div>
     <div class="composer"><input id="extQuery" placeholder="Search, e.g. dracula" autocapitalize="off"><button id="extSearch" class="primary">Search</button></div>
     <div id="results"></div>
+    <button id="more" class="primary hidden">Load more</button>
   </div>
+</section>
+
+<section id="builder" class="sheet">
+  <div class="title">BUILD APK ON GITHUB<span><button id="buildClose">✕</button></span></div>
+  <div class="scroll form">
+    <p>Uploads a folder to a private repo and builds it there. A folder with index.html becomes a web app; one with settings.gradle is built as is.</p>
+    <input id="bFolder" placeholder="Folder (blank = whole workspace)" autocapitalize="off">
+    <input id="bToken" type="password" placeholder="GitHub token with repo + workflow (saved)">
+    <button id="bStart" class="primary">Build APK</button>
+    <button id="bCheck">Check status</button>
+    <div id="bOut"></div>
+  </div>
+</section>
+
+<section id="preview" class="hidden">
+  <div class="title">PREVIEW<span><button id="pvReload">⟳</button><button id="pvClose">✕</button></span></div>
+  <iframe id="frame" sandbox="allow-scripts"></iframe>
 </section>
 
 <div id="palette" class="hidden"><input id="palIn" placeholder="Type a command or file name" autocapitalize="off"><div id="palList"></div></div>

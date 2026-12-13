@@ -29,7 +29,7 @@ main{flex:1;position:relative;min-height:0}
 #ed{position:absolute;inset:0;width:100%;height:100%;padding:8px 40px 40vh 8px;background:transparent;color:transparent;caret-color:var(--fg);border:0;border-radius:0;resize:none;overflow:hidden}
 #ed::selection{background:#264f7899}
 .kw{color:var(--kw)}.str{color:var(--str)}.com{color:var(--com)}.num{color:var(--num)}.fun{color:var(--fun)}.typ{color:var(--typ)}.prop{color:var(--prop)}
-#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dim);background:var(--bg)}
+#empty{position:absolute;z-index:3;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dim);background:var(--bg)}
 #empty b{font-size:28px}
 
 #keys{display:flex;overflow-x:auto;background:var(--panel);scrollbar-width:none;flex:none}
@@ -108,4 +108,25 @@ body.glow .kw,body.glow .str,body.glow .fun,body.glow .typ{text-shadow:0 0 8px c
 @keyframes load{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 @keyframes ripple{to{transform:scale(6);opacity:0}}
+header{border-bottom:2px solid transparent;border-image:linear-gradient(90deg,var(--accent),var(--fun),var(--kw),var(--accent)) 1}
+nav{display:flex;background:var(--panel);flex:none}
+nav button{flex:1;display:flex;flex-direction:column;align-items:center;font-size:11px;padding:5px;color:var(--dim)}
+nav i{font-style:normal;font-size:18px;transition:transform .25s var(--ease)}
+nav button:active i{transform:translateY(-5px) scale(1.3)}
+#empty{background:radial-gradient(circle at 50% 30%,color-mix(in srgb,var(--accent) 28%,var(--bg)),var(--bg) 65%)}
+.orb{width:96px;height:96px;border-radius:28px;display:flex;align-items:center;justify-content:center;font:700 30px ui-monospace,monospace;color:#fff;background:linear-gradient(135deg,var(--accent),#dea584);box-shadow:0 12px 40px color-mix(in srgb,var(--accent) 55%,transparent);animation:float 3s ease-in-out infinite}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px;width:min(80vw,320px)}
+.cards button{border:1px solid #8884;background:var(--panel);padding:14px;color:var(--fg);animation:rise .4s var(--ease) both}
+.badge{display:inline-block;width:30px;font:700 9px ui-monospace,monospace;font-style:normal;margin-right:6px;text-align:center;border-radius:4px;padding:2px 0;color:#111}
+.form{display:flex;flex-direction:column;gap:10px;padding:0 12px 16px}
+.form p,#models p{font-size:12px;color:var(--dim)}
+#bOut{overflow-wrap:anywhere;user-select:text;white-space:pre-wrap}
+#cats{display:flex;gap:6px;overflow-x:auto;padding:0 8px;flex:none}
+#cats button{flex:none;border:1px solid #8884;font-size:12px}#cats button.on{background:var(--accent);color:#fff}
+#more{margin:8px}
+#models{padding:0 10px;max-height:50%;overflow:auto;animation:drop .25s var(--ease)}
+progress{width:100%;accent-color:var(--accent)}
+#preview{position:fixed;inset:0;z-index:12;background:var(--panel);display:flex;flex-direction:column;animation:rise .3s var(--ease)}
+#frame{flex:1;border:0;background:#fff}
+@keyframes float{50%{transform:translateY(-9px) rotate(3deg)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

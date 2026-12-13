@@ -194,6 +194,13 @@ function modal(title, fields, ok = 'OK') {
 }
 
 /* ---------- explorer ---------- */
+const BADGES = { rs: '#dea584', py: '#ffd845', js: '#f7df1e', ts: '#4a9be8', c: '#8ab4f8', cpp: '#f48fb1', h: '#b39ddb', java: '#ffab70', go: '#66d9ef', html: '#ff8a65', css: '#64b5f6', md: '#cfd8dc', json: '#c5e1a5', yml: '#ef9a9a', sh: '#a5d6a7' };
+function badge(path) {
+  const ext = path.includes('.') ? extOf(path) : '?';
+  const b = el('i', { className: 'badge', textContent: ext.slice(0, 4).toUpperCase() });
+  b.style.background = BADGES[ext] || '#aaa';
+  return b;
+}
 async function refresh() { tree = await invoke('list_tree'); drawTree(); }
 
 const collapsed = new Set();
@@ -204,8 +211,7 @@ function drawTree() {
     return !parts.slice(0, -1).some((_, i) => collapsed.has(parts.slice(0, i + 1).join('/')));
   });
   $('tree').replaceChildren(...visible.map(([path, dir]) => {
-    const icon = dir ? (collapsed.has(path) ? '▸ ' : '▾ ') : '· ';
-    const label = el('span', { textContent: icon + nameOf(path) });
+    const label = el('span', {}, dir ? (collapsed.has(path) ? '▸ 📁 ' : '▾ 📂 ') : badge(path), nameOf(path));
     label.onclick = () => {
       if (!dir) return openFile(path);
       if (!collapsed.delete(path)) collapsed.add(path);
@@ -291,6 +297,7 @@ function closePanels() {
   $('ai').classList.remove('open');
   $('output').classList.remove('open');
   $('store').classList.remove('open');
+  $('builder').classList.remove('open');
   $('scrim').classList.remove('on');
   $('palette').classList.add('hidden');
 }
@@ -334,6 +341,7 @@ const commands = () => [
   ['AI assistant', () => openPanel('ai')],
   ['AI settings', settings],
   ['Run file', runFile],
+  ['Build APK', () => openPanel('builder')],
   ['Themes and extensions', openStore],
   ['Edit ferro.yml (run settings)', editConfig],
   ...snippetsHere().slice(0, 300).map((s) => [`Snippet: ${s.prefix} — ${s.name}`, () => insertSnippet(s)]),
@@ -447,8 +455,20 @@ const pref = {
 
 /* ---------- run ---------- */
 let running = false;
+const WEB = ['html', 'htm', 'svg'];
+const previewBase = () => window.__TAURI__.core.convertFileSrc('', 'preview');
+function showPreview(path) {
+  $('frame').src = previewBase() + path.split('/').map(encodeURIComponent).join('/') + '?t=' + Date.now();
+  $('preview').classList.remove('hidden');
+}
 async function runFile() {
   if (!cur) return toast('Open a file first');
+  if (WEB.includes(extOf(cur.path))) {
+    const path = cur.path;
+    await saveAll();
+    closePanels(); ed.blur();
+    return showPreview(path);
+  }
   if (running) return openPanel('output');
   if (!pref.get('runOk', false)) {
     if (!await modal('Running sends this file to wandbox.org, a public online compiler. Do not run code with passwords or keys in it.', [], 'I understand')) return;
@@ -470,6 +490,11 @@ async function runFile() {
     line(r.compiler_output);
     line(r.compiler_error, 'err');
     line(r.program_output);
+    // Programs in any language can draw a UI by printing a page or an SVG.
+    if (/^\s*(<!doctype html|<html|<svg)/i.test(r.program_output || '')) {
+      await invoke('set_output_page', { html: r.program_output });
+      showPreview('__output');
+    }
     line(r.program_error, 'err');
     line(r.signal ? `Stopped: ${r.signal}` : `Exit code ${r.status ?? '?'}`, r.status === '0' ? 'ok' : 'err');
   } catch (e) {
@@ -532,26 +557,96 @@ async function loadExtensions() {
 }
 function openStore() { openPanel('store'); drawThemes(); }
 
-async function searchStore() {
-  const box = $('results');
-  box.textContent = 'Searching…';
+let category = '', offset = 0, searchId = 0;
+function storeRow(x) {
+  const button = el('button', { textContent: 'Install', className: 'primary' });
+  button.onclick = async () => {
+    button.disabled = true; button.textContent = '…';
+    try {
+      const added = await invoke('ext_install', { namespace: x.namespace, name: x.name, url: x.files.download });
+      await loadExtensions();
+      button.textContent = 'Installed';
+      if (added.themes[0]) applyTheme(added.themes[0]);
+      toast(`Added ${added.themes.length} themes, ${added.snippets.length} snippets`);
+    } catch (e) { toast(e); button.disabled = false; button.textContent = 'Install'; }
+  };
+  return el('div', { className: 'row' }, el('p', {}, x.displayName || x.name, el('small', { textContent: x.description || x.namespace })), button);
+}
+async function searchStore(more) {
+  const box = $('results'), id = ++searchId;
+  offset = more === true ? offset + 30 : 0;
+  if (!offset) box.textContent = 'Searching…';
   try {
-    const found = await invoke('ext_search', { query: $('extQuery').value.trim() || 'theme' });
-    box.replaceChildren(...(found.extensions || []).map((x) => {
-      const button = el('button', { textContent: 'Install', className: 'primary' });
-      button.onclick = async () => {
-        button.disabled = true; button.textContent = '…';
-        try {
-          const added = await invoke('ext_install', { namespace: x.namespace, name: x.name, url: x.files.download });
-          await loadExtensions();
-          button.textContent = 'Installed';
-          if (added.themes[0]) applyTheme(added.themes[0]);
-          toast(`Added ${added.themes.length} themes, ${added.snippets.length} snippets`);
-        } catch (e) { toast(e); button.disabled = false; button.textContent = 'Install'; }
-      };
-      return el('div', { className: 'row' }, el('p', {}, x.displayName || x.name, el('small', { textContent: x.description || x.namespace })), button);
-    }));
-  } catch (e) { box.textContent = String(e); }
+    const found = await invoke('ext_search', { query: $('extQuery').value.trim(), category, offset });
+    if (id !== searchId) return;
+    if (!offset) box.replaceChildren();
+    box.append(...(found.extensions || []).map(storeRow));
+    $('more').classList.toggle('hidden', (found.extensions || []).length < 30);
+  } catch (e) { if (id === searchId) box.textContent = String(e); }
+}
+function drawCats() {
+  $('cats').replaceChildren(...['', 'Themes', 'Snippets', 'Programming Languages', 'Linters', 'Formatters', 'Debuggers', 'Other'].map((c) =>
+    el('button', { textContent: c || 'All', className: c === category ? 'on' : '', onclick: () => { category = c; drawCats(); searchStore(); } })));
+}
+
+/* ---------- on-phone AI ---------- */
+let downloading = false;
+async function drawModels() {
+  const s = await invoke('local_status'), box = $('models');
+  if (downloading) return;
+  box.replaceChildren(el('p', { textContent: s.engine ? 'Runs on your phone, no internet needed after download. Smaller and less capable than cloud AI.' : 'This build has no AI engine, so models cannot run. Check the GitHub build log.' }));
+  for (const m of s.models) {
+    const act = (name, fn) => el('button', { textContent: name, onclick: () => fn().then(drawModels, (e) => { toast(e); drawModels(); }) });
+    const buttons = m.installed
+      ? [act(m.active ? '✓ In use' : 'Use', () => invoke('model_use', { id: m.id })), act('Delete', () => invoke('model_remove', { id: m.id }))]
+      : (s.engine ? [el('button', { textContent: 'Install', className: 'primary', onclick: () => install(m) })] : []);
+    box.append(el('div', { className: 'row' }, el('p', {}, m.name), ...buttons));
+  }
+  box.append(el('button', { textContent: 'Use cloud AI instead', onclick: () => invoke('model_use', { id: '' }).then(drawModels, toast) }));
+}
+async function install(m) {
+  if (downloading) return;
+  try {
+    const bytes = await invoke('model_size', { id: m.id });
+    const size = (bytes / 1e9).toFixed(2) + ' GB';
+    if (!await modal(`This file is ${size}. This is an AI model file. Want to install?`, [], 'Install')) return;
+    downloading = true;
+    const bar = el('progress', { max: 1, value: 0 }), label = el('p', { textContent: 'Starting… keep the app open.' });
+    $('models').replaceChildren(label, bar, el('button', { textContent: 'Pause', onclick: () => invoke('model_cancel') }));
+    const onProgress = new Channel();
+    onProgress.onmessage = ([done, total]) => { bar.value = done / total; label.textContent = `${(done / 1e9).toFixed(2)} of ${size}`; };
+    await invoke('model_download', { id: m.id, onProgress });
+    await invoke('model_use', { id: m.id });
+    toast('Model installed');
+  } catch (e) { toast(e); }
+  downloading = false;
+  drawModels();
+}
+
+/* ---------- APK builder ---------- */
+async function startBuild() {
+  const out = $('bOut'), folder = $('bFolder').value.trim().replace(/\/+$/, '');
+  if (!await modal(`Upload ${folder || 'the whole workspace'} to a private GitHub repo and build it? Do not include passwords or keys.`, [], 'Upload')) return;
+  $('bStart').disabled = true;
+  out.textContent = 'Uploading…';
+  try {
+    await saveAll();
+    const r = await invoke('apk_build', { folder, token: $('bToken').value.trim() });
+    $('bToken').value = '';
+    pref.set('build', r);
+    out.textContent = `Uploaded to ${r.repo}. The build takes a few minutes; tap Check status.`;
+  } catch (e) { out.textContent = String(e); }
+  $('bStart').disabled = false;
+}
+async function checkBuild() {
+  const last = pref.get('build', null), out = $('bOut');
+  if (!last) return toast('Start a build first');
+  try {
+    const r = await invoke('apk_state', last);
+    out.textContent = `Status: ${r.status || 'waiting'} ${r.conclusion || ''}`;
+    const link = r.conclusion === 'success' ? r.download : r.conclusion ? r.log : null;
+    if (link) out.append('\n' + link + '\n', el('button', { textContent: 'Copy link', onclick: () => navigator.clipboard.writeText(link).then(() => toast('Copied'), toast) }));
+  } catch (e) { out.textContent = String(e); }
 }
 
 /* ---------- snippets ---------- */
@@ -621,7 +716,18 @@ $('runBtn').onclick = runFile;
 $('runAgain').onclick = runFile;
 $('extBtn').onclick = openStore;
 $('outClose').onclick = $('storeClose').onclick = closePanels;
-$('extSearch').onclick = searchStore;
+$('extSearch').onclick = () => searchStore();
+$('more').onclick = () => searchStore(true);
+$('buildBtn').onclick = () => openPanel('builder');
+$('buildClose').onclick = closePanels;
+$('bStart').onclick = startBuild;
+$('bCheck').onclick = checkBuild;
+$('localBtn').onclick = () => { if (!$('models').classList.toggle('hidden')) drawModels().catch(toast); };
+$('pvClose').onclick = () => { $('preview').classList.add('hidden'); $('frame').src = 'about:blank'; };
+$('pvReload').onclick = () => { $('frame').src = $('frame').src; };
+$('filesNav').onclick = () => { openPanel('side'); refresh(); };
+document.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => $(b.dataset.go).click(); });
+drawCats();
 $('extQuery').onkeydown = (e) => { if (e.key === 'Enter') searchStore(); };
 $('effects').onchange = (e) => setEffects(e.target.checked);
 
@@ -631,5 +737,5 @@ show(null);
 const started = Date.now();
 Promise.allSettled([
   loadExtensions(),
-  refresh().then(() => tree.some(([p]) => p === 'main.rs') && openFile('main.rs'), toast),
+  refresh(),
 ]).then(() => setTimeout(() => $('splash').classList.add('done'), Math.max(0, 900 - (Date.now() - started))));

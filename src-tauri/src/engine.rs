@@ -424,6 +424,26 @@ pub fn run_language(ext: &str) -> Option<&'static str> {
     })
 }
 
+/// Decodes `%20`-style escapes in a URL path.
+pub fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |x: u8| (x as char).to_digit(16);
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -465,6 +485,11 @@ mod tests {
         assert_eq!(strip_jsonc("{\"a\":\"//x,}\", // c\n \"b\":[1,], /* d */ }"), "{\"a\":\"//x,}\", \n \"b\":[1]  }");
         assert_eq!(plain_snippet("for ${1:i} in ${2:iter} {\n\t$0\n}"), "for i in iter {\n\t\n}");
         assert_eq!(plain_snippet("${TM_FILENAME} \\$x ${1:a ${2:b}}"), " $x a b");
+    }
+
+    #[test]
+    fn decodes_urls() {
+        assert_eq!(percent_decode("a%20b/%C3%A9%zz%2"), "a b/é%zz%2");
     }
 
     #[test]
