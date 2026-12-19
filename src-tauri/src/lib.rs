@@ -45,6 +45,20 @@ async fn write_file(app: AppHandle, path: String, text: String) -> Result<(), St
 }
 
 #[tauri::command]
+async fn write_bytes(app: AppHandle, path: String, data: String) -> Result<(), String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|e| e.to_string())?;
+    if bytes.len() > 8 * 1024 * 1024 {
+        return Err("File is larger than 8 MB".into());
+    }
+    let p = engine::safe_path(&workspace(&app)?, &path)?;
+    if let Some(d) = p.parent() {
+        fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    fs::write(p, bytes).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn create_entry(app: AppHandle, path: String, dir: bool) -> Result<(), String> {
     let root = workspace(&app)?;
     let p = engine::safe_path(&root, &path)?;
@@ -155,8 +169,10 @@ fn ai_stop() {
 }
 
 #[tauri::command]
-async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, on_event: Channel<String>) -> Result<(), String> {
+async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, think: bool, on_event: Channel<String>) -> Result<(), String> {
     let mut s = load_settings(&app);
+    let on_phone = !s.local_model.is_empty();
+    let can_think = on_phone && local::thinking(&s.local_model);
     let (mut messages, mut context) = (messages, context);
     if !s.local_model.is_empty() {
         local::ensure(&data_dir(&app)?, &s.local_model).await?;
@@ -166,7 +182,7 @@ async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, on_eve
         s.api_key.clear();
         // Small models have a small memory: send less.
         context = context.chars().take(12000).collect();
-        messages.drain(..messages.len().saturating_sub(3));
+        messages.drain(..messages.len().saturating_sub(4));
     }
     let anthropic = s.provider != "openai";
     let base = if !s.base_url.trim().is_empty() {
@@ -209,9 +225,14 @@ async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, on_eve
     } else {
         let mut all = vec![Message { role: "system".into(), content: system }];
         all.extend(messages);
-        let r = client
-            .post(format!("{base}/chat/completions"))
-            .json(&serde_json::json!({"model": model, "messages": all, "stream": true}));
+        let mut body = serde_json::json!({"model": model, "messages": all, "stream": true});
+        if on_phone {
+            body["max_tokens"] = 3072.into();
+            if can_think {
+                body["chat_template_kwargs"] = serde_json::json!({"enable_thinking": think});
+            }
+        }
+        let r = client.post(format!("{base}/chat/completions")).json(&body);
         if s.api_key.is_empty() { r } else { r.bearer_auth(&s.api_key) }
     };
 
@@ -222,6 +243,10 @@ async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, on_eve
         let body = res.text().await.unwrap_or_default();
         return Err(format!("{status}: {}", body.chars().take(400).collect::<String>()));
     }
+    // Events are JSON so the page can tell reasoning from the answer.
+    let emit = |kind: &str, text: &str| -> Result<(), String> {
+        on_event.send(serde_json::json!({"k": kind, "t": text}).to_string()).map_err(|e| e.to_string())
+    };
     let mut buf: Vec<u8> = Vec::new();
     while let Some(chunk) = res.chunk().await.map_err(|e| e.to_string())? {
         if GENERATION.load(Ordering::SeqCst) != generation {
@@ -236,13 +261,20 @@ async fn ai_chat(app: AppHandle, messages: Vec<Message>, context: String, on_eve
             if let Some(err) = v.pointer("/error/message").and_then(|e| e.as_str()) {
                 return Err(err.to_string());
             }
-            let delta = if anthropic {
-                v.pointer("/delta/text")
+            let (thought, text) = if anthropic {
+                (v.pointer("/delta/thinking"), v.pointer("/delta/text"))
             } else {
-                v.pointer("/choices/0/delta/content")
+                (
+                    v.pointer("/choices/0/delta/reasoning_content")
+                        .or_else(|| v.pointer("/choices/0/delta/reasoning")),
+                    v.pointer("/choices/0/delta/content"),
+                )
             };
-            if let Some(t) = delta.and_then(|d| d.as_str()) {
-                on_event.send(t.to_string()).map_err(|e| e.to_string())?;
+            if let Some(t) = thought.and_then(|d| d.as_str()).filter(|t| !t.is_empty()) {
+                emit("think", t)?;
+            }
+            if let Some(t) = text.and_then(|d| d.as_str()).filter(|t| !t.is_empty()) {
+                emit("text", t)?;
             }
         }
     }
@@ -338,28 +370,58 @@ fn set_output_page(html: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Serves workspace files to the sandboxed preview frame. No network access from there.
+/// Serves workspace files to the preview frame and viewers. No network access from there.
 fn preview(app: &AppHandle, path: &str) -> tauri::http::Response<Vec<u8>> {
+    const MAX_MEDIA: u64 = 30 * 1024 * 1024;
     let path = engine::percent_decode(path.trim_start_matches('/'));
-    let body = if path == "__output" {
-        OUTPUT_PAGE.lock().ok().map(|p| p.clone())
+    let body: Option<Vec<u8>> = if path == "__output" {
+        OUTPUT_PAGE.lock().ok().map(|p| p.clone().into_bytes())
     } else {
-        workspace(app).ok().and_then(|root| engine::read(&root, &path).ok())
+        workspace(app).ok().and_then(|root| {
+            let p = engine::safe_path(&root, &path).ok()?;
+            if fs::metadata(&p).ok()?.len() > MAX_MEDIA {
+                return None;
+            }
+            fs::read(p).ok()
+        })
     };
-    let kind = match path.rsplit('.').next().unwrap_or("") {
+    let ext = path.rsplit('.').next().unwrap_or("").to_lowercase();
+    let kind = match ext.as_str() {
         "css" => "text/css",
         "js" | "mjs" => "text/javascript",
         "svg" => "image/svg+xml",
         "json" => "application/json",
         "html" | "htm" | "__output" => "text/html",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        "avif" => "image/avif",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "ogg" => "audio/ogg",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "aac" => "audio/aac",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mov" => "video/quicktime",
+        "mkv" => "video/x-matroska",
         _ => "text/plain",
+    };
+    let content_type = if kind.starts_with("text/") || kind.contains("json") || kind.contains("svg") {
+        format!("{kind}; charset=utf-8")
+    } else {
+        kind.to_string()
     };
     tauri::http::Response::builder()
         .status(if body.is_some() { 200 } else { 404 })
-        .header("Content-Type", format!("{kind}; charset=utf-8"))
+        .header("Content-Type", content_type)
         .header("Access-Control-Allow-Origin", "*")
         .header("Content-Security-Policy", "default-src http://preview.localhost preview: 'unsafe-inline' 'unsafe-eval' data: blob:")
-        .body(body.unwrap_or_else(|| "Not found".into()).into_bytes())
+        .body(body.unwrap_or_else(|| b"Not found".to_vec()))
         .unwrap_or_default()
 }
 
@@ -368,7 +430,7 @@ pub fn run() {
     tauri::Builder::default()
         .register_uri_scheme_protocol("preview", |ctx, req| preview(ctx.app_handle(), req.uri().path()))
         .invoke_handler(tauri::generate_handler![
-            list_tree, read_file, write_file, create_entry, rename_entry, delete_entry,
+            list_tree, read_file, write_file, write_bytes, create_entry, rename_entry, delete_entry,
             search, highlight, get_settings, set_settings, ai_chat, ai_stop,
             run_code, ext_search, ext_install, ext_list, ext_remove,
             local_status, model_size, model_download, model_cancel, model_use, model_remove,

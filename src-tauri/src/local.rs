@@ -12,18 +12,58 @@ use tauri::ipc::Channel;
 
 pub const URL: &str = "http://127.0.0.1:8089/v1";
 
-/// (id, label, download URL)
-const MODELS: &[(&str, &str, &str)] = &[
-    (
-        "coder-1.5b",
-        "Qwen2.5 Coder 1.5B (faster)",
-        "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
-    ),
-    (
-        "coder-3b",
-        "Qwen2.5 Coder 3B (smarter, non-commercial licence)",
-        "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
-    ),
+struct Model {
+    id: &'static str,
+    name: &'static str,
+    note: &'static str,
+    url: &'static str,
+    thinking: bool,
+}
+
+/// File names are the ids, so models installed by older versions keep working.
+const MODELS: &[Model] = &[
+    Model {
+        id: "coder-0.5b",
+        name: "Qwen2.5 Coder 0.5B",
+        note: "Fastest. About 0.4 GB. Runs on almost any phone, best for small edits.",
+        url: "https://huggingface.co/bartowski/Qwen2.5-Coder-0.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-0.5B-Instruct-Q4_K_M.gguf",
+        thinking: false,
+    },
+    Model {
+        id: "coder-1.5b",
+        name: "Qwen2.5 Coder 1.5B",
+        note: "Fast. About 1 GB. Good everyday coding helper.",
+        url: "https://huggingface.co/bartowski/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-1.5B-Instruct-Q4_K_M.gguf",
+        thinking: false,
+    },
+    Model {
+        id: "qwen3-1.7b",
+        name: "Qwen3 1.7B",
+        note: "Fast and thinks before answering. About 1.3 GB.",
+        url: "https://huggingface.co/bartowski/Qwen_Qwen3-1.7B-GGUF/resolve/main/Qwen_Qwen3-1.7B-Q4_K_M.gguf",
+        thinking: true,
+    },
+    Model {
+        id: "coder-3b",
+        name: "Qwen2.5 Coder 3B",
+        note: "Smarter code. About 2 GB. Non-commercial licence.",
+        url: "https://huggingface.co/bartowski/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/Qwen2.5-Coder-3B-Instruct-Q4_K_M.gguf",
+        thinking: false,
+    },
+    Model {
+        id: "qwen3-4b",
+        name: "Qwen3 4B",
+        note: "Strong reasoning. About 2.5 GB. Wants a phone with 6 GB RAM or more.",
+        url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+        thinking: true,
+    },
+    Model {
+        id: "qwen35-4b",
+        name: "Qwen3.5 4B",
+        note: "Newest and smartest here. About 2.7 GB. Wants 6 GB RAM or more.",
+        url: "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+        thinking: true,
+    },
 ];
 
 static SERVER: Mutex<Option<(String, Child)>> = Mutex::new(None);
@@ -31,7 +71,7 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 static DOWNLOADING: AtomicBool = AtomicBool::new(false);
 
 fn url_of(id: &str) -> Result<&'static str, String> {
-    MODELS.iter().find(|m| m.0 == id).map(|m| m.2).ok_or_else(|| "Unknown model".to_string())
+    MODELS.iter().find(|m| m.id == id).map(|m| m.url).ok_or_else(|| "Unknown model".to_string())
 }
 
 fn file_of(data: &Path, id: &str) -> PathBuf {
@@ -49,7 +89,7 @@ fn engine_path() -> Option<PathBuf> {
 pub fn status(data: &Path, active: &str) -> Value {
     let models: Vec<Value> = MODELS
         .iter()
-        .map(|(id, name, _)| json!({"id": id, "name": name, "installed": file_of(data, id).exists(), "active": *id == active}))
+        .map(|m| json!({"id": m.id, "name": m.name, "note": m.note, "thinking": m.thinking, "installed": file_of(data, m.id).exists(), "active": m.id == active}))
         .collect();
     json!({"engine": engine_path().is_some(), "models": models})
 }
@@ -70,6 +110,10 @@ pub async fn size(id: &str) -> Result<u64, String> {
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse().ok())
         .ok_or_else(|| "Could not read the file size".to_string())
+}
+
+pub fn thinking(id: &str) -> bool {
+    MODELS.iter().any(|m| m.id == id && m.thinking)
 }
 
 pub fn cancel() {
@@ -171,7 +215,7 @@ pub async fn ensure(data: &Path, id: &str) -> Result<(), String> {
         let child = Command::new(engine)
             .arg("-m")
             .arg(model)
-            .args(["--host", "127.0.0.1", "--port", "8089", "--ctx-size", "8192", "--parallel", "1"])
+            .args(["--host", "127.0.0.1", "--port", "8089", "--ctx-size", "6144", "--parallel", "1"])
             .stdout(Stdio::null())
             .stderr(out)
             .spawn()

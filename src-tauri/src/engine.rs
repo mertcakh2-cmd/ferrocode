@@ -96,6 +96,17 @@ fn lang(ext: &str) -> Lang {
         "lua" => (&["--"], None, "\"'", "and break do else elseif end false for function goto if in local nil not or repeat return then true until while"),
         "json" => (&[], None, "\"", "true false null"),
         "css" => (&[], C_BLOCK, "\"'", ""),
+        "scss" | "less" => (C_LINE, C_BLOCK, "\"'", ""),
+        "php" => (&["//", "#"], C_BLOCK, "\"'", "abstract and array as break case catch class clone const continue declare default do echo else elseif empty extends false final finally fn for foreach function global if implements include interface isset list namespace new null or private protected public require return static switch this throw trait true try use var while yield"),
+        "rb" => (HASH, None, "\"'", "alias and begin break case class def defined do else elsif end ensure false for if in module next nil not or redo rescue retry return self super then true undef unless until when while yield"),
+        "swift" => (C_LINE, C_BLOCK, "\"", "as break case catch class continue default defer do else enum extension false fallthrough for func guard if import in init is let nil private protocol public repeat return self static struct super switch throw throws true try typealias var where while"),
+        "sql" => (&["--"], C_BLOCK, "\"'", "add all alter and as asc between by case create database default delete desc distinct drop else end exists from group having in index insert into is join key left like limit not null on or order outer primary references right select set table then union unique update values view when where"),
+        "dart" => (C_LINE, C_BLOCK, "\"'", "abstract as async await break case catch class const continue default do dynamic else enum extends false final finally for if implements import in is late library new null on part required return static super switch this throw true try typedef var void while with yield"),
+        "cs" => (C_LINE, C_BLOCK, "\"'", "abstract as async await base bool break byte case catch char class const continue decimal default do double else enum false finally float for foreach if in int interface internal is lock long namespace new null object out override private protected public readonly ref return sealed short static string struct switch this throw true try typeof uint ulong using var virtual void while"),
+        "zig" => (C_LINE, None, "\"'", "align and anytype break catch const continue defer else enum errdefer error export extern fn for if inline orelse pub return struct switch test try union unreachable var while"),
+        "ini" | "cfg" | "conf" | "env" => (&[";", "#"], None, "\"'", "true false yes no on off"),
+        "dockerfile" => (HASH, None, "\"'", "add arg cmd copy entrypoint env expose from healthcheck label maintainer run shell stopsignal user volume workdir"),
+        "makefile" | "mk" => (HASH, None, "\"'", "ifeq ifneq ifdef ifndef else endif include define endef"),
         _ => (&[], None, "", ""),
     };
     Lang { line, block, quotes, kw }
@@ -105,7 +116,7 @@ fn lang(ext: &str) -> Lang {
 pub fn highlight(code: &str, ext: &str) -> String {
     let c: Vec<char> = code.chars().collect();
     match ext {
-        "html" | "htm" | "xml" | "svg" => markup(&c),
+        "html" | "htm" | "xml" | "svg" | "vue" | "svelte" | "xaml" | "plist" | "xsd" => markup(&c),
         "md" | "markdown" => markdown(code),
         _ => generic(&c, ext),
     }
@@ -158,15 +169,16 @@ fn generic(c: &[char], ext: &str) -> String {
             }
             span(&mut out, "num", &c[i..e]);
             i = e;
-        } else if ch.is_alphabetic() || ch == '_' || (ch == '@' && ext == "css") {
-            let css = ext == "css";
+        } else if ch.is_alphabetic() || ch == '_' || (ch == '@' && matches!(ext, "css" | "scss" | "less")) {
+            let css = matches!(ext, "css" | "scss" | "less");
             let mut e = i + 1;
             while e < c.len() && (c[e].is_alphanumeric() || c[e] == '_' || (css && c[e] == '-')) {
                 e += 1;
             }
             let word: String = c[i..e].iter().collect();
             let next = c.get(e).copied();
-            if ch == '@' || l.kw.split(' ').any(|k| k == word) {
+            let key = if matches!(ext, "sql" | "dockerfile") { word.to_lowercase() } else { word.clone() };
+            if ch == '@' || l.kw.split(' ').any(|k| k == key) {
                 span(&mut out, "kw", &c[i..e]);
             } else if next == Some('(') || (ext == "rs" && next == Some('!') && c.get(e + 1) != Some(&'=')) {
                 span(&mut out, "fun", &c[i..e]);
@@ -289,7 +301,13 @@ pub fn read(root: &Path, rel: &str) -> Result<String, String> {
     if fs::metadata(&p).map_err(|e| e.to_string())?.len() > MAX_FILE {
         return Err("File is larger than 2 MB".into());
     }
-    fs::read_to_string(p).map_err(|e| e.to_string())
+    fs::read_to_string(p).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::InvalidData {
+            "This file is not text".to_string()
+        } else {
+            e.to_string()
+        }
+    })
 }
 
 pub fn write(root: &Path, rel: &str, text: &str) -> Result<(), String> {
@@ -465,7 +483,7 @@ mod tests {
     #[test]
     fn highlighting_never_changes_the_text() {
         let samples = ["fn a<'a>(x: &'a str) { println!(\"<{x}>\"); } // hi", "\"open", "/* open", "'", "'\\", "<a b=\"c", "<!-- x", "```\n# y", "\"\"\"doc", "é ü 漢 = 1.5e3 --[[ z"];
-        for ext in ["rs", "js", "py", "c", "json", "css", "html", "md", "lua", "sh", "txt"] {
+        for ext in ["rs", "js", "py", "c", "json", "css", "html", "md", "lua", "sh", "txt", "php", "rb", "sql", "dockerfile", "ini", "scss", "vue", "swift", "cs", "dart"] {
             for s in samples {
                 assert_eq!(text_of(&highlight(s, ext)), s, "{ext}: {s}");
             }
@@ -490,6 +508,15 @@ mod tests {
     #[test]
     fn decodes_urls() {
         assert_eq!(percent_decode("a%20b/%C3%A9%zz%2"), "a b/é%zz%2");
+    }
+
+    #[test]
+    fn sql_keywords_ignore_case() {
+        let h = highlight("select 1 -- hi\nFROM t", "sql");
+        assert!(h.contains("<span class=\"kw\">select</span>"));
+        assert!(h.contains("<span class=\"kw\">FROM</span>"));
+        assert!(h.contains("<span class=\"com\">-- hi</span>"));
+        assert!(highlight("FROM alpine", "dockerfile").contains("<span class=\"kw\">FROM</span>"));
     }
 
     #[test]

@@ -3,6 +3,11 @@
 A VS Code-style code editor for Android. Rust core (Tauri 2) with a web UI.
 
 ## Features
+- Material 3 look with real SVG icons, a navigation bar and a run button. The UI is a web view on the Rust core, not Jetpack Compose.
+- AI chat with Markdown, code blocks with Insert/Replace, a thinking panel and typing animation
+- On-phone models: Qwen2.5 Coder 0.5B / 1.5B / 3B, Qwen3 1.7B / 4B, Qwen3.5 4B
+- Opens images, audio and video; previews Markdown and CSV; imports binary files
+- Highlighting for PHP, Ruby, Swift, SQL, Dart, C#, Zig, SCSS, Vue, Dockerfile, Makefile, INI and more
 - HTML and SVG preview; programs that print HTML or SVG are shown as a UI
 - Build an APK from a web folder or a Gradle project through GitHub
 - Optional on-phone AI (llama.cpp with Qwen2.5 Coder)

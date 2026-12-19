@@ -2,28 +2,28 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>FerroCode</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div id="splash"><div class="logo"><span>&lt;</span><i>/</i><span>&gt;</span></div><b>FerroCode</b><div class="bar"><div></div></div></div>
 <canvas id="fx"></canvas>
+
 <header>
-  <button id="menu" aria-label="Files">☰</button>
+  <button id="menu" class="icon" aria-label="Files"><i data-i="menu"></i></button>
   <div id="tabs"></div>
-  <button id="runBtn" aria-label="Run">▶</button>
-  <button id="findBtn" aria-label="Find">⌕</button>
-  <button id="cmdBtn" aria-label="Commands">⌘</button>
+  <button id="findBtn" class="icon" aria-label="Find"><i data-i="search"></i></button>
+  <button id="cmdBtn" class="icon" aria-label="Commands"><i data-i="terminal"></i></button>
 </header>
 
 <div id="findbar" class="hidden">
   <input id="findIn" placeholder="Find" autocapitalize="off">
-  <button id="findNext">↓</button>
+  <button id="findNext" class="icon" aria-label="Next"><i data-i="expand"></i></button>
   <input id="replIn" placeholder="Replace" autocapitalize="off">
-  <button id="replOne">Replace</button>
-  <button id="replAll">All</button>
-  <button id="findClose">✕</button>
+  <button id="replOne" class="tonal">Replace</button>
+  <button id="replAll" class="tonal">All</button>
+  <button id="findClose" class="icon" aria-label="Close"><i data-i="close"></i></button>
 </div>
 
 <main>
@@ -34,8 +34,17 @@
       <textarea id="ed" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"></textarea>
     </div>
   </div>
-  <div id="empty" class="hidden"><div class="orb">&lt;/&gt;</div><b>FerroCode</b><span>Code, run and build from your phone</span>
-    <div class="cards"><button data-go="newFile">＋ New file</button><button data-go="menu">🗂 Open</button><button data-go="extBtn">🧩 Extensions</button><button data-go="aiBtn">✨ AI</button></div></div>
+  <div id="viewer" class="hidden"></div>
+  <div id="empty" class="hidden">
+    <div class="orb">&lt;/&gt;</div><b>FerroCode</b><span>Code, run and build from your phone</span>
+    <div class="cards">
+      <button data-go="newFile"><i data-i="note_add"></i>New file</button>
+      <button data-go="menu"><i data-i="folder_open"></i>Open</button>
+      <button data-go="extBtn"><i data-i="extension"></i>Extensions</button>
+      <button data-go="aiBtn"><i data-i="sparkle"></i>AI</button>
+    </div>
+  </div>
+  <button id="runBtn" class="fab hidden" aria-label="Run"><i data-i="play"></i></button>
 </main>
 
 <div id="suggest"></div>
@@ -43,70 +52,92 @@
 <footer><span id="status">Ready</span><span id="pos"></span><span id="langName"></span></footer>
 
 <nav>
-  <button id="filesNav"><i>🗂</i>Files</button>
-  <button id="extBtn"><i>🧩</i>Extensions</button>
-  <button id="buildBtn"><i>📦</i>Build APK</button>
-  <button id="aiBtn"><i>✨</i>AI</button>
+  <button id="filesNav"><span class="pill"><i data-i="folder"></i></span>Files</button>
+  <button id="extBtn"><span class="pill"><i data-i="extension"></i></span>Extensions</button>
+  <button id="buildBtn"><span class="pill"><i data-i="build"></i></span>Build</button>
+  <button id="aiBtn"><span class="pill"><i data-i="sparkle"></i></span>AI</button>
 </nav>
 
 <div id="scrim"></div>
 
 <aside id="side">
-  <div class="title">EXPLORER
-    <span><button id="newFile">+ File</button><button id="newDir">+ Folder</button><button id="importBtn">Import</button></span>
+  <div class="title"><span class="ttl">Explorer</span>
+    <span class="acts">
+      <button id="newFile" class="icon" aria-label="New file"><i data-i="note_add"></i></button>
+      <button id="newDir" class="icon" aria-label="New folder"><i data-i="create_new_folder"></i></button>
+      <button id="importBtn" class="icon" aria-label="Import"><i data-i="upload"></i></button>
+    </span>
   </div>
-  <input id="searchIn" placeholder="Search in all files" autocapitalize="off">
+  <div class="field"><i data-i="search"></i><input id="searchIn" placeholder="Search in all files" autocapitalize="off"></div>
   <div id="tree"></div>
   <input type="file" id="picker" multiple hidden>
 </aside>
 
-<section id="ai">
-  <div class="title">AI ASSISTANT
-    <span><button id="localBtn">On-phone AI</button><button id="clearChat">Clear</button><button id="settingsBtn">Settings</button><button id="aiClose">✕</button></span>
+<section id="ai" class="sheet tall">
+  <div class="grab"></div>
+  <div class="title"><span class="ttl"><i data-i="sparkle"></i>AI assistant</span>
+    <span class="acts">
+      <button id="localBtn" class="chip"><i data-i="memory"></i>Models</button>
+      <button id="clearChat" class="icon" aria-label="Clear chat"><i data-i="delete"></i></button>
+      <button id="settingsBtn" class="icon" aria-label="Settings"><i data-i="settings"></i></button>
+      <button id="aiClose" class="icon" aria-label="Close"><i data-i="close"></i></button>
+    </span>
   </div>
+  <div class="mline"><span id="aiModel" class="chip static">AI</span></div>
   <div id="models" class="hidden"></div>
   <div id="chat"></div>
-  <label class="ctx"><input type="checkbox" id="useFile" checked> Send the open file</label>
   <div class="composer">
-    <textarea id="prompt" rows="2" placeholder="Ask about your code"></textarea>
-    <button id="send" class="primary">Send</button>
+    <div class="opts">
+      <label><input type="checkbox" id="useFile" checked> Send the open file</label>
+      <button id="thinkChip" class="chip hidden on"><i data-i="bulb"></i>Think</button>
+    </div>
+    <div class="box">
+      <textarea id="prompt" rows="1" placeholder="Ask about your code"></textarea>
+      <button id="send" class="send" aria-label="Send"></button>
+    </div>
   </div>
 </section>
 
 <section id="output" class="sheet">
-  <div class="title">RUN<span><button id="runAgain">▶ Run</button><button id="outClose">✕</button></span></div>
+  <div class="grab"></div>
+  <div class="title"><span class="ttl"><i data-i="play"></i>Run</span>
+    <span class="acts"><button id="runAgain" class="tonal"><i data-i="play"></i>Run</button><button id="outClose" class="icon" aria-label="Close"><i data-i="close"></i></button></span>
+  </div>
   <textarea id="stdin" rows="2" placeholder="Program input (stdin)"></textarea>
   <div id="outText"></div>
 </section>
 
-<section id="store" class="sheet">
-  <div class="title">EXTENSIONS<span><button id="storeClose">✕</button></span></div>
+<section id="store" class="sheet tall">
+  <div class="grab"></div>
+  <div class="title"><span class="ttl"><i data-i="extension"></i>Extensions</span><span class="acts"><button id="storeClose" class="icon" aria-label="Close"><i data-i="close"></i></button></span></div>
   <div class="scroll">
+    <div class="sect">Themes</div>
     <div id="themes"></div>
     <label class="ctx"><input type="checkbox" id="effects"> Typing sparks and glow</label>
-    <div class="title">INSTALLED</div><div id="installed"></div>
-    <div class="title">OPEN VSX · themes and snippets install; code extensions cannot run</div>
+    <div class="sect">Installed</div><div id="installed"></div>
+    <div class="sect">Open VSX · themes and snippets install, code extensions cannot run</div>
     <div id="cats"></div>
-    <div class="composer"><input id="extQuery" placeholder="Search, e.g. dracula" autocapitalize="off"><button id="extSearch" class="primary">Search</button></div>
+    <div class="searchrow"><input id="extQuery" placeholder="Search, e.g. dracula" autocapitalize="off"><button id="extSearch" class="primary">Search</button></div>
     <div id="results"></div>
-    <button id="more" class="primary hidden">Load more</button>
+    <button id="more" class="tonal hidden">Load more</button>
   </div>
 </section>
 
 <section id="builder" class="sheet">
-  <div class="title">BUILD APK ON GITHUB<span><button id="buildClose">✕</button></span></div>
+  <div class="grab"></div>
+  <div class="title"><span class="ttl"><i data-i="build"></i>Build APK on GitHub</span><span class="acts"><button id="buildClose" class="icon" aria-label="Close"><i data-i="close"></i></button></span></div>
   <div class="scroll form">
     <p>Uploads a folder to a private repo and builds it there. A folder with index.html becomes a web app; one with settings.gradle is built as is.</p>
     <input id="bFolder" placeholder="Folder (blank = whole workspace)" autocapitalize="off">
     <input id="bToken" type="password" placeholder="GitHub token with repo + workflow (saved)">
-    <button id="bStart" class="primary">Build APK</button>
-    <button id="bCheck">Check status</button>
+    <button id="bStart" class="primary"><i data-i="build"></i>Build APK</button>
+    <button id="bCheck" class="tonal"><i data-i="refresh"></i>Check status</button>
     <div id="bOut"></div>
   </div>
 </section>
 
 <section id="preview" class="hidden">
-  <div class="title">PREVIEW<span><button id="pvReload">⟳</button><button id="pvClose">✕</button></span></div>
+  <div class="title"><span class="ttl"><i data-i="image"></i>Preview</span><span class="acts"><button id="pvReload" class="icon" aria-label="Reload"><i data-i="refresh"></i></button><button id="pvClose" class="icon" aria-label="Close"><i data-i="close"></i></button></span></div>
   <iframe id="frame" sandbox="allow-scripts"></iframe>
 </section>
 
